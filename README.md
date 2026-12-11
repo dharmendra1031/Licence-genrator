@@ -8,6 +8,10 @@ Open Actions > Synthetic licence lifecycle > Run workflow. Enter validity days (
 
 Uses published Dharmu.Security.Core 0.2.0 and the existing owner-side issuer/parser from pinned SDK commit f5a4179c861c135e72d1a12e2807a2167be2e31b. Separate CI runs the existing BusinessLite 1000-customer and recovery tests. No custom cryptography.
 
+## Persistent synthetic register
+
+Open Actions > Synthetic customer register. Before the first manual run, create a **separate test-only** P-256 key locally (for example `openssl ecparam -name prime256v1 -genkey -noout`), and store its PEM in repository Actions secret `DEMO_ISSUER_PRIVATE_KEY`. Never paste a production key, real names, or customer requests here. Run issue with a numeric synthetic customer ID, validity days and revision 0. For renew/revoke/replace use the licence ID and current revision from `demo-register/REGISTER.md`. Replacement requires prior revocation; report refreshes expiry status. The workflow commits signed test ledger history before publishing the result. IDs are strings in reports to preserve 64-bit precision. One synthetic device is generated per issue/replacement. A separate acceptance workflow uses a disposable key and ten dummy customers without repository secrets. Manual runs are serialized; avoid submitting more than one pending request and verify a run's outcome before retrying. The test key must remain available to authenticate the demo ledger.
+
 ## Before production
 
 Make the repository private and verify access, passkeys/2FA, reviewed protected workflows, least-privilege write access, signing-key creation and independent encrypted recovery, pinned public key and exact product allowlist, serialized durable ledger with conflict/retry handling, individual generation/renewal/revocation/replacement workflows, commercial distribution permission and real PC acceptance. Never put production keys into public demo workflows. Offline revocation requires delivery to the device.

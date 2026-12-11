@@ -1,0 +1,73 @@
+name: Synthetic customer register
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Demo operation only
+        type: choice
+        options: [issue, renew, revoke, replace, report]
+        required: true
+      identifier:
+        description: Synthetic customer ID for issue; licence ID for other writes; 0 for report
+        type: string
+        default: '0'
+        required: true
+      days:
+        description: Validity days for issue or renew
+        type: string
+        default: '365'
+        required: true
+      expected_revision:
+        description: Current revision for renew/revoke/replace; 0 for issue/report
+        type: string
+        default: '0'
+        required: true
+permissions:
+  contents: write
+concurrency:
+  group: synthetic-register-main
+  cancel-in-progress: false
+jobs:
+  register:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Checkout pinned issuer
+        run: |
+          git clone --no-checkout https://github.com/dharmendra1031/Dharmu.Security.git .sdk/Dharmu.Security
+          git -C .sdk/Dharmu.Security checkout --detach f5a4179c861c135e72d1a12e2807a2167be2e31b
+      - name: Restore and build
+        run: dotnet build src/Generator.Register -c Release
+      - name: Apply synthetic register operation
+        env:
+          DEMO_ISSUER_PRIVATE_KEY: ${{ secrets.DEMO_ISSUER_PRIVATE_KEY }}
+          OP: ${{ inputs.operation }}
+          IDENTIFIER: ${{ inputs.identifier }}
+          DAYS: ${{ inputs.days }}
+          REVISION: ${{ inputs.expected_revision }}
+        run: dotnet run --project src/Generator.Register -c Release --no-build -- "$OP" demo-register "$IDENTIFIER" "$DAYS" "$REVISION"
+      - name: Persist signed demo ledger before publishing output
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -f demo-register/demo-public-key.pem demo-register/register.json demo-register/REGISTER.md
+          find demo-register/ledger -type f -name '*.lic' -print0 | xargs -0 -r git add -f --
+          if ! git diff --cached --quiet; then
+            git commit -m 'Update synthetic licence register'
+            git push origin HEAD:main
+          fi
+      - name: Display latest synthetic register
+        run: cat demo-register/REGISTER.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: synthetic-register-output
+          path: register-output/
+          if-no-files-found: error
+          retention-days: 7

@@ -1,0 +1,60 @@
+name: Persistent register acceptance
+on:
+  push:
+    branches: [main]
+    paths: ['src/Generator.Register/**', '.github/workflows/register-test.yml', '.github/workflows/register.yml']
+permissions:
+  contents: read
+jobs:
+  register-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Checkout pinned issuer
+        run: |
+          git clone --no-checkout https://github.com/dharmendra1031/Dharmu.Security.git .sdk/Dharmu.Security
+          git -C .sdk/Dharmu.Security checkout --detach f5a4179c861c135e72d1a12e2807a2167be2e31b
+      - name: Verify persisted ledger across separate invocations
+        shell: bash
+        run: |
+          set -euo pipefail
+          dotnet build src/Generator.Register -c Release
+          export DEMO_ISSUER_PRIVATE_KEY="$(openssl ecparam -name prime256v1 -genkey -noout)"
+          run() { dotnet run --project src/Generator.Register -c Release --no-build -- "$@"; }
+          root="$RUNNER_TEMP/test-register"
+          for n in $(seq 1 10); do run issue "$root" "$n" 365 0; done
+          id=$(python -c 'import json,sys; print(next(x["licenseId"] for x in json.load(open(sys.argv[1])) if x["customerId"]==1))' "$root/register.json")
+          cp "$root/register.json" "$RUNNER_TEMP/before.json"
+          run renew "$root" "$id" 365 1
+          if run renew "$root" "$id" 365 1; then echo 'stale revision accepted'; exit 1; fi
+          if run issue "$root" 1 365 0; then echo 'duplicate customer accepted'; exit 1; fi
+          python - "$RUNNER_TEMP/before.json" "$root/register.json" <<'PY'
+          import json,sys,datetime
+          old,new=map(lambda p:json.load(open(p)),sys.argv[1:])
+          assert len(old)==len(new)==10
+          for a,b in zip(old,new):
+              if a["customerId"]==1:
+                  assert a["licenseId"]==b["licenseId"] and a["machineCode"]==b["machineCode"] and b["revision"]==2
+                  assert datetime.datetime.fromisoformat(b["expiresAtUtc"])-datetime.datetime.fromisoformat(a["expiresAtUtc"])==datetime.timedelta(days=365)
+              else:
+                  assert a==b
+          PY
+          run revoke "$root" "$id" 0 2
+          run replace "$root" "$id" 0 3
+          run report "$root" 0 0 0
+          python - "$root/register.json" <<'PY'
+          import json,sys
+          rows=json.load(open(sys.argv[1]))
+          assert len(rows)==11
+          customer=[r for r in rows if r["customerId"]==1]
+          assert len(customer)==2 and {r["status"] for r in customer}=={"Active","Revoked"}
+          PY
+          export DEMO_ISSUER_PRIVATE_KEY="$(openssl ecparam -name prime256v1 -genkey -noout)"
+          if run report "$root" 0 0 0; then echo 'wrong key accepted'; exit 1; fi
+          echo 'PASS persistent register, isolated renewal, stale revision, revoke, replacement and wrong key denial'

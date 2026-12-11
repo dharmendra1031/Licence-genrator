@@ -9,3 +9,5 @@ demo-output/
 *.key
 .env
 ledger/
+register-output/
+*.lock

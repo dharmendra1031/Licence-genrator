@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Dharmu.Security.Core" Version="[0.2.0]" />
+    <Compile Include="../../.sdk/Dharmu.Security/src/Dharmu.Security.LicenseTool/LicenseIssuer.cs" Link="Sdk/LicenseIssuer.cs" />
+    <Compile Include="../../.sdk/Dharmu.Security/src/Dharmu.Security.LicenseTool/ActivationRequestParser.cs" Link="Sdk/ActivationRequestParser.cs" />
+  </ItemGroup>
+</Project>

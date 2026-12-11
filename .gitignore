@@ -1,0 +1,11 @@
+**/bin/
+**/obj/
+.sdk/
+demo-output/
+*.lic
+*.pem
+*.pfx
+*.p12
+*.key
+.env
+ledger/

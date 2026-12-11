@@ -1,0 +1,55 @@
+name: Synthetic licence lifecycle
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      validity_days:
+        description: Synthetic licence validity (1-3650 days)
+        required: true
+        default: '365'
+        type: string
+permissions:
+  contents: read
+jobs:
+  demo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Checkout existing issuer source at pinned revision
+        run: |
+          git clone --no-checkout https://github.com/dharmendra1031/Dharmu.Security.git .sdk/Dharmu.Security
+          git -C .sdk/Dharmu.Security checkout --detach f5a4179c861c135e72d1a12e2807a2167be2e31b
+      - name: Exercise synthetic issue renew revoke replacement and ledger
+        env:
+          VALIDITY_DAYS: ${{ inputs.validity_days || '365' }}
+        run: dotnet run --project src/Generator.Demo -c Release -- "$VALIDITY_DAYS"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: synthetic-licence-demo
+          path: demo-output/
+          if-no-files-found: error
+          retention-days: 7
+  scale:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: dharmendra1031/BusinessLite
+          ref: 1b25c56cbd874d33cd19a5ed50c687d83c615ff0
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Restore existing pinned test sources
+        shell: pwsh
+        run: ./scripts/Initialize-Development.ps1 -IncludeIssuerTests
+      - name: Run existing 1000 customer and recovery tests
+        run: dotnet test tests/BusinessLite.PortableIssuerTests -c Release --logger "console;verbosity=normal"

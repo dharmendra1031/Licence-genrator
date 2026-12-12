@@ -1,0 +1,24 @@
+name: Demo signing key recovery acceptance
+on:
+  push:
+    branches: [main]
+    paths: ['src/Generator.KeyBackup/**', '.github/workflows/key-backup-test.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  recovery:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build and test local encrypted backup tool
+        run: dotnet run --project src/Generator.KeyBackup -c Release -- self-test

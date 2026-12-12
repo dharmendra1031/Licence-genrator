@@ -20,6 +20,10 @@ The register shows customer IDs and licence IDs as separate fields. Open `demo-r
 
 The customer master stores numeric IDs independently of licences, with generated names only. The product master is an intentionally fixed allowlist: 1 = BusinessLite-DEMO, 2 = SecondProduct-DEMO. One customer can have both products, but duplicate issuance of the same product is rejected. Renewal and replacement preserve the signed product identity. Open CUSTOMERS.md and PRODUCTS.md after the first successful run. No real product/customer entry or production issuance is enabled.
 
+## Automatic expiry monitoring
+
+Open Actions > Synthetic expiry reminders > Run workflow for a fresh read-only reminder report. The scheduled trigger is daily at 03:17 UTC (08:47 IST); enable actual scheduled jobs by setting repository Actions variable `ENABLE_DEMO_EXPIRY_MONITOR` to `true`. Default is disabled to avoid unnecessary usage. It recomputes expiry bands (30, 15, 7, 1 days and expired) from the latest committed synthetic register, excludes revoked licences and exposes exact IDs and revisions in the run summary and downloadable Markdown. No signing key, customer contact or external mail service is used. The report is informational, not cryptographically verified; the issuer must authenticate ledger records before making any changes. No automatic renewal or email delivery. GitHub scheduled runs can be delayed or disabled by the platform. Review and disable this schedule before production if not needed.
+
 ## Before production
 
 Make the repository private and verify access, passkeys/2FA, reviewed protected workflows, least-privilege write access, signing-key creation and independent encrypted recovery, pinned public key and exact product allowlist, serialized durable ledger with conflict/retry handling, individual generation/renewal/revocation/replacement workflows, commercial distribution permission and real PC acceptance. Never put production keys into public demo workflows. Offline revocation requires delivery to the device.

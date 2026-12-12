@@ -1,0 +1,26 @@
+name: Synthetic expiry reminders
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 3 * * *'
+permissions:
+  contents: read
+jobs:
+  report:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || vars.ENABLE_DEMO_EXPIRY_MONITOR == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Calculate current renewal reminders
+        run: |
+          python3 scripts/expiry_report.py demo-register/register.json expiry-reminders.md
+          cat expiry-reminders.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: synthetic-expiry-reminders
+          path: expiry-reminders.md
+          retention-days: 7
+          if-no-files-found: error

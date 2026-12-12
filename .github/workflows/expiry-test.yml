@@ -1,0 +1,21 @@
+name: Expiry reminder acceptance
+on:
+  push:
+    branches: [main]
+    paths: ['scripts/expiry_report.py', 'scripts/test_expiry_report.py', '.github/workflows/expiry*.yml']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify reminder boundaries and invalid data rejection
+        run: python3 -m unittest discover -s scripts -p test_expiry_report.py -v
+      - name: Verify uninitialized register reporting
+        run: |
+          python3 scripts/expiry_report.py "$RUNNER_TEMP/uninitialized/register.json" expiry-reminders.md
+          grep -F 'No synthetic licences need renewal.' expiry-reminders.md

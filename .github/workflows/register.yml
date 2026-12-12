@@ -5,10 +5,10 @@ on:
       operation:
         description: Demo operation only
         type: choice
-        options: [issue, renew, revoke, replace, report]
+        options: [issue, renew, revoke, replace, report, customer-report]
         required: true
       identifier:
-        description: Synthetic customer ID for issue; licence ID for other writes; 0 for report
+        description: Customer ID for issue/customer-report; licence ID for other writes; 0 for report
         type: string
         default: '0'
         required: true
@@ -18,7 +18,7 @@ on:
         default: '365'
         required: true
       expected_revision:
-        description: Current revision for renew/revoke/replace; 0 for issue/report
+        description: Current revision for renew/revoke/replace; 0 for issue/report/customer-report
         type: string
         default: '0'
         required: true
@@ -57,14 +57,17 @@ jobs:
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add -f demo-register/demo-public-key.pem demo-register/register.json demo-register/REGISTER.md
+          git add -f demo-register/demo-public-key.pem demo-register/register.json demo-register/REGISTER.md demo-register/EXPIRY.md demo-register/register.tsv
           find demo-register/ledger -type f -name '*.lic' -print0 | xargs -0 -r git add -f --
           if ! git diff --cached --quiet; then
             git commit -m 'Update synthetic licence register'
             git push origin HEAD:main
           fi
       - name: Display latest synthetic register
-        run: cat demo-register/REGISTER.md >> "$GITHUB_STEP_SUMMARY"
+        run: |
+          cat demo-register/REGISTER.md >> "$GITHUB_STEP_SUMMARY"
+          cat demo-register/EXPIRY.md >> "$GITHUB_STEP_SUMMARY"
+          if [ -f register-output/CUSTOMER.md ]; then cat register-output/CUSTOMER.md >> "$GITHUB_STEP_SUMMARY"; fi
       - uses: actions/upload-artifact@v4
         with:
           name: synthetic-register-output

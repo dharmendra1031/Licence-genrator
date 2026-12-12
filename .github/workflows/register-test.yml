@@ -28,7 +28,8 @@ jobs:
           export DEMO_ISSUER_PRIVATE_KEY="$(openssl ecparam -name prime256v1 -genkey -noout)"
           run() { dotnet run --project src/Generator.Register -c Release --no-build -- "$@"; }
           root="$RUNNER_TEMP/test-register"
-          for n in $(seq 1 10); do run issue "$root" "$n" 365 0; done
+          for n in $(seq 1 9); do run issue "$root" "$n" 365 0; done
+          run issue "$root" 10 7 0
           id=$(python -c 'import json,sys; print(next(x["licenseId"] for x in json.load(open(sys.argv[1])) if x["customerId"]==1))' "$root/register.json")
           cp "$root/register.json" "$RUNNER_TEMP/before.json"
           run renew "$root" "$id" 365 1
@@ -55,6 +56,23 @@ jobs:
           customer=[r for r in rows if r["customerId"]==1]
           assert len(customer)==2 and {r["status"] for r in customer}=={"Active","Revoked"}
           PY
+          run customer-report "$root" 1 0 0
+          python - "$root" "$id" <<'PY'
+          import pathlib,sys
+          root=pathlib.Path(sys.argv[1]); oldid=sys.argv[2]
+          history=pathlib.Path("register-output/CUSTOMER.md").read_text()
+          assert "Demo Customer 1" in history
+          for rev in (1,2,3):
+              assert f"| {oldid} | {rev} |" in history
+          expiry=(root/"EXPIRY.md").read_text()
+          assert "| 10 |" in expiry and "Due soon" in expiry
+          assert f"| 1 | {oldid} |" not in expiry
+          lines=(root/"register.tsv").read_text().splitlines()
+          assert len(lines)==12 and "Licence ID" in lines[0]
+          assert any(line.split("\t")[2]==oldid for line in lines[1:])
+          assert not pathlib.Path("register-output/selected-demo.lic").exists()
+          PY
+          if run customer-report "$root" 999 0 0; then echo 'missing customer accepted'; exit 1; fi
           export DEMO_ISSUER_PRIVATE_KEY="$(openssl ecparam -name prime256v1 -genkey -noout)"
           if run report "$root" 0 0 0; then echo 'wrong key accepted'; exit 1; fi
           echo 'PASS persistent register, isolated renewal, stale revision, revoke, replacement and wrong key denial'

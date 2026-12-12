@@ -5,17 +5,19 @@ using Dharmu.Security.Core.Licensing;
 using Dharmu.Security.Core.Machine;
 using Dharmu.Security.LicenseTool;
 
-const string product = "BusinessLite-DEMO";
+var products = new Dictionary<long, string> { [1] = "BusinessLite-DEMO", [2] = "SecondProduct-DEMO" };
 const string keyId = "persistent-demo-only";
-if (args.Length != 5) throw new ArgumentException("Expected: operation register-directory identifier days expected-revision");
+if (args.Length is not (5 or 6)) throw new ArgumentException("Expected: operation register-directory identifier days expected-revision [product-id]");
 string operation = args[0];
-if (operation is not ("issue" or "renew" or "revoke" or "replace" or "report" or "customer-report"))
+if (operation is not ("issue" or "renew" or "revoke" or "replace" or "report" or "customer-report" or "customer-create"))
     throw new ArgumentException("Unknown operation.");
 string root = Path.GetFullPath(args[1]);
 long id = Number(args[2]);
 long days = Number(args[3]);
 long revision = Number(args[4]);
-if (operation == "issue" && (id < 1 || id > 1000000 || revision != 0)) throw new ArgumentException("Synthetic customer ID must be 1-1000000 and expected revision 0.");
+long productId = args.Length == 6 ? Number(args[5]) : 1;
+if (!products.TryGetValue(productId, out var product)) throw new ArgumentException("Unknown synthetic product.");
+if (operation is "issue" or "customer-create" && (id < 1 || id > 1000000 || revision != 0)) throw new ArgumentException("Synthetic customer ID must be 1-1000000 and expected revision 0.");
 if (operation is "issue" or "renew" && (days < 1 || days > 3650)) throw new ArgumentException("Validity must be 1-3650 days.");
 if (operation is "renew" or "revoke" or "replace" && (id <= 0 || revision <= 0)) throw new ArgumentException("Supply licence ID and current revision.");
 
@@ -40,15 +42,27 @@ else if (Directory.Exists(ledger) && Directory.EnumerateFiles(ledger, "*.lic").A
 
 var issuer = new LicenseIssuer(ledger, signer, keyId, new Dictionary<string,string> { [keyId] = publicKey });
 var records = issuer.List();
-if (records.Any(x => x.ProductCode != product || x.ProductId != 1 || x.IsLifetime))
+if (records.Any(x => !products.TryGetValue(x.ProductId, out var code) || x.ProductCode != code || x.IsLifetime))
     throw new InvalidOperationException("Only synthetic demo records are permitted.");
+// Recover customer identities from existing authenticated demo licences; preserve standalone customers.
+string customerPath = Path.Combine(root, "customers.json");
+var customers = File.Exists(customerPath)
+    ? JsonSerializer.Deserialize<long[]>(File.ReadAllText(customerPath))?.ToHashSet() ?? throw new InvalidDataException("Invalid customer master.")
+    : new HashSet<long>();
+if (customers.Any(x => x < 1 || x > 1000000)) throw new InvalidDataException("Invalid synthetic customer ID.");
+customers.UnionWith(records.Select(x => x.CustomerId));
 var now = DateTime.UtcNow;
 string? output = null;
-if (operation == "issue")
+if (operation == "customer-create")
 {
-    if (records.Any(x => x.CustomerId == id)) throw new InvalidOperationException("Customer already exists; use renew or replace.");
+    if (!customers.Add(id)) throw new InvalidOperationException("Customer already exists.");
+}
+else if (operation == "issue")
+{
+    if (!customers.Contains(id)) throw new InvalidOperationException("Create customer before issuing a licence.");
+    if (records.Any(x => x.CustomerId == id && x.ProductId == productId)) throw new InvalidOperationException("Customer already has a licence for this product; use renew or replace.");
     using var device = new DemoDevice();
-    output = issuer.Issue(new ActivationRequestGenerator(device).Generate(product, now), product, id, 1, (int)days, now);
+    output = issuer.Issue(new ActivationRequestGenerator(device).Generate(product, now), product, id, productId, (int)days, now);
 }
 else if (operation is not ("report" or "customer-report"))
 {
@@ -59,15 +73,17 @@ else if (operation is not ("report" or "customer-report"))
     else
     {
         using var device = new DemoDevice();
-        output = issuer.Replace(id, new ActivationRequestGenerator(device).Generate(product, now), now);
+        output = issuer.Replace(id, new ActivationRequestGenerator(device).Generate(current.ProductCode, now), now);
     }
 }
 if (!File.Exists(pin)) File.WriteAllText(pin, publicKey);
 records = issuer.List();
-if (operation == "customer-report" && !records.Any(x => x.CustomerId == id)) throw new InvalidOperationException("Customer not found.");
+if (operation == "customer-report" && !customers.Contains(id)) throw new InvalidOperationException("Customer not found.");
 var rows = records.Select(x => new
 {
     customerId = x.CustomerId,
+    productId = x.ProductId,
+    productCode = x.ProductCode,
     customer = "Demo Customer " + x.CustomerId,
     licenseId = x.LicenseId.ToString(CultureInfo.InvariantCulture),
     revision = x.Revision,
@@ -77,9 +93,9 @@ var rows = records.Select(x => new
     status = x.IsRevoked ? "Revoked" : x.ExpiresAtUtc <= now ? "Expired" : x.ExpiresAtUtc <= now.AddDays(30) ? "Due soon" : "Active"
 }).ToArray();
 File.WriteAllText(Path.Combine(root, "register.json"), JsonSerializer.Serialize(rows, new JsonSerializerOptions { WriteIndented = true }));
-var report = new List<string> { "# Synthetic licence register", "", "DEMO ONLY. All times UTC. Never use real customer data.", "", "Status as of " + now.ToString("u"), "", $"Customers: {rows.Select(x => x.customerId).Distinct().Count()} | Licences: {rows.Length} | Active: {rows.Count(x => x.status == "Active")} | Due soon: {rows.Count(x => x.status == "Due soon")} | Expired: {rows.Count(x => x.status == "Expired")} | Revoked: {rows.Count(x => x.status == "Revoked")}", "", "| Customer ID | Customer | Licence ID | Revision | Expiry (UTC) | Status |", "|---:|---|---|---:|---|---|" };
+var report = new List<string> { "# Synthetic licence register", "", "DEMO ONLY. All times UTC. Never use real customer data.", "", "Status as of " + now.ToString("u"), "", $"Customers: {customers.Count} | Licences: {rows.Length} | Active: {rows.Count(x => x.status == "Active")} | Due soon: {rows.Count(x => x.status == "Due soon")} | Expired: {rows.Count(x => x.status == "Expired")} | Revoked: {rows.Count(x => x.status == "Revoked")}", "", "| Customer ID | Customer | Product | Licence ID | Revision | Expiry (UTC) | Status |", "|---:|---|---|---|---:|---|---|" };
 foreach (var row in rows)
-    report.Add($"| {row.customerId} | {row.customer} | {row.licenseId} | {row.revision} | {row.expiresAtUtc:u} | {row.status} |");
+    report.Add($"| {row.customerId} | {row.customer} | {row.productCode} | {row.licenseId} | {row.revision} | {row.expiresAtUtc:u} | {row.status} |");
 File.WriteAllLines(Path.Combine(root, "REGISTER.md"), report);
 var expiry = new List<string> { "# Synthetic expiry report", "", "DEMO ONLY. Status as of " + now.ToString("u"), "", "| Customer ID | Licence ID | Revision | Expiry (UTC) | Days remaining | Status |", "|---:|---|---:|---|---:|---|" };
 foreach (var row in rows.Where(x => x.status is "Due soon" or "Expired").OrderBy(x => x.expiresAtUtc))
@@ -88,10 +104,20 @@ File.WriteAllLines(Path.Combine(root, "EXPIRY.md"), expiry);
 // Tab-separated text preserves the literal licence IDs; import the ID column as text in Excel.
 var export = new List<string> { "Customer ID\tCustomer\tLicence ID\tRevision\tProduct\tExpiry UTC\tStatus" };
 foreach (var row in rows)
-    export.Add($"{row.customerId}\t{row.customer}\t{row.licenseId}\t{row.revision}\t{product}\t{row.expiresAtUtc:O}\t{row.status}");
+    export.Add($"{row.customerId}\t{row.customer}\t{row.licenseId}\t{row.revision}\t{row.productCode}\t{row.expiresAtUtc:O}\t{row.status}");
 File.WriteAllLines(Path.Combine(root, "register.tsv"), export);
+File.WriteAllText(customerPath, JsonSerializer.Serialize(customers.Order().ToArray(), new JsonSerializerOptions { WriteIndented = true }));
+File.WriteAllText(Path.Combine(root, "products.json"), JsonSerializer.Serialize(products.OrderBy(x => x.Key).Select(x => new { productId = x.Key, productCode = x.Value }), new JsonSerializerOptions { WriteIndented = true }));
+var master = new List<string> { "# Synthetic customer master", "", "| Customer ID | Customer | Licence count |", "|---:|---|---:|" };
+foreach (long customer in customers.Order())
+    master.Add($"| {customer} | Demo Customer {customer} | {rows.Count(x => x.customerId == customer)} |");
+File.WriteAllLines(Path.Combine(root, "CUSTOMERS.md"), master);
+var productReport = new List<string> { "# Synthetic product master", "", "| Product ID | Product code |", "|---:|---|" };
+foreach (var item in products.OrderBy(x => x.Key))
+    productReport.Add($"| {item.Key} | {item.Value} |");
+File.WriteAllLines(Path.Combine(root, "PRODUCTS.md"), productReport);
 Directory.CreateDirectory("register-output");
-foreach (var name in new[] { "register.json", "REGISTER.md", "EXPIRY.md", "register.tsv" })
+foreach (var name in new[] { "register.json", "REGISTER.md", "EXPIRY.md", "register.tsv", "customers.json", "products.json", "CUSTOMERS.md", "PRODUCTS.md" })
     File.Copy(Path.Combine(root, name), Path.Combine("register-output", name), true);
 foreach (var name in new[] { "selected-demo.lic", "CUSTOMER.md" })
     File.Delete(Path.Combine("register-output", name));

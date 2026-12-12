@@ -28,6 +28,8 @@ jobs:
           export DEMO_ISSUER_PRIVATE_KEY="$(openssl ecparam -name prime256v1 -genkey -noout)"
           run() { dotnet run --project src/Generator.Register -c Release --no-build -- "$@"; }
           root="$RUNNER_TEMP/test-register"
+          for n in $(seq 1 10); do run customer-create "$root" "$n" 0 0; done
+          if run issue "$root" 999 365 0; then echo "unknown customer accepted"; exit 1; fi
           for n in $(seq 1 9); do run issue "$root" "$n" 365 0; done
           run issue "$root" 10 7 0
           id=$(python -c 'import json,sys; print(next(x["licenseId"] for x in json.load(open(sys.argv[1])) if x["customerId"]==1))' "$root/register.json")
@@ -73,6 +75,21 @@ jobs:
           assert not pathlib.Path("register-output/selected-demo.lic").exists()
           PY
           if run customer-report "$root" 999 0 0; then echo 'missing customer accepted'; exit 1; fi
+          if run customer-create "$root" 1 0 0; then echo 'duplicate customer master accepted'; exit 1; fi
+          if run issue "$root" 1 365 0 999; then echo 'unknown product accepted'; exit 1; fi
+          run customer-create "$root" 11 0 0
+          run issue "$root" 1 365 0 2
+          python - "$root" <<'PY'
+          import json,sys,pathlib
+          root=pathlib.Path(sys.argv[1])
+          rows=json.loads((root/"register.json").read_text())
+          assert len(rows)==12
+          assert {r["productId"] for r in rows if r["customerId"]==1}=={1,2}
+          assert json.loads((root/"customers.json").read_text())==list(range(1,12))
+          assert len(json.loads((root/"products.json").read_text()))==2
+          assert "| 11 | Demo Customer 11 | 0 |" in (root/"CUSTOMERS.md").read_text()
+          PY
+          if run issue "$root" 1 365 0 2; then echo 'duplicate product licence accepted'; exit 1; fi
           export DEMO_ISSUER_PRIVATE_KEY="$(openssl ecparam -name prime256v1 -genkey -noout)"
           if run report "$root" 0 0 0; then echo 'wrong key accepted'; exit 1; fi
           echo 'PASS persistent register, isolated renewal, stale revision, revoke, replacement and wrong key denial'

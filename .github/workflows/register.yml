@@ -5,10 +5,10 @@ on:
       operation:
         description: Demo operation only
         type: choice
-        options: [issue, renew, revoke, replace, report, customer-report]
+        options: [customer-create, issue, renew, revoke, replace, report, customer-report]
         required: true
       identifier:
-        description: Customer ID for issue/customer-report; licence ID for other writes; 0 for report
+        description: Customer ID for customer-create/issue/customer-report; licence ID for other writes; 0 for report
         type: string
         default: '0'
         required: true
@@ -18,9 +18,15 @@ on:
         default: '365'
         required: true
       expected_revision:
-        description: Current revision for renew/revoke/replace; 0 for issue/report/customer-report
+        description: Current revision for renew/revoke/replace; 0 for customer-create/issue/report/customer-report
         type: string
         default: '0'
+        required: true
+      product_id:
+        description: Synthetic product for issue only
+        type: choice
+        options: ['1', '2']
+        default: '1'
         required: true
 permissions:
   contents: write
@@ -52,12 +58,13 @@ jobs:
           IDENTIFIER: ${{ inputs.identifier }}
           DAYS: ${{ inputs.days }}
           REVISION: ${{ inputs.expected_revision }}
-        run: dotnet run --project src/Generator.Register -c Release --no-build -- "$OP" demo-register "$IDENTIFIER" "$DAYS" "$REVISION"
+          PRODUCT_ID: ${{ inputs.product_id }}
+        run: dotnet run --project src/Generator.Register -c Release --no-build -- "$OP" demo-register "$IDENTIFIER" "$DAYS" "$REVISION" "$PRODUCT_ID"
       - name: Persist signed demo ledger before publishing output
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add -f demo-register/demo-public-key.pem demo-register/register.json demo-register/REGISTER.md demo-register/EXPIRY.md demo-register/register.tsv
+          git add -f demo-register/demo-public-key.pem demo-register/register.json demo-register/REGISTER.md demo-register/EXPIRY.md demo-register/register.tsv demo-register/customers.json demo-register/products.json demo-register/CUSTOMERS.md demo-register/PRODUCTS.md
           find demo-register/ledger -type f -name '*.lic' -print0 | xargs -0 -r git add -f --
           if ! git diff --cached --quiet; then
             git commit -m 'Update synthetic licence register'
